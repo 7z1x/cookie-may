@@ -490,7 +490,20 @@ function answer(raw) {
   if (/(what|apa|rack|list|product|produk|koleksi|jual)/.test(q)) return 'On the rack now:\n' + ITEMS.map(line).join('\n');
   return "I didn't catch that. Try asking about prices, sizes, how to buy, or contact.";
 }
-function ask(t) { say(t, 'me'); setTimeout(() => say(answer(t), 'bot'), reduce ? 0 : 350); }
+async function ask(t) {
+  say(t, 'me');
+  try {
+    const r = await fetch('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pesan: t })
+    });
+    if (!r.ok) throw new Error(r.status);
+    say((await r.json()).jawaban, 'bot');
+  } catch (e) {
+    say(answer(t), 'bot');s
+  }
+}
 function chatOpen(open) {
   chat.hidden = !open; fab.setAttribute('aria-expanded', open);
   if (open) { if (!clog.children.length) say('Hi, this is the Cookie May assistant. I answer from our product list; I am not a person.', 'bot'); cin.focus(); } else fab.focus();
