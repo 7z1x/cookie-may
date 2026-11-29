@@ -3,10 +3,11 @@ from pathlib import Path
 
 import traceback
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field, ValidationError
 
 import rag_langchain as rag
 
@@ -18,24 +19,45 @@ class Chat(BaseModel):
     session_id: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
 
 
+def proses(data: Chat):
+    kunci = "session" + data.session_id
+
+    simpanan = rag.r.get(kunci)
+    riwayat = json.loads(simpanan) if simpanan else []
+
+    jawaban = rag.jawab(data.pesan, riwayat)
+
+    riwayat.append({"siapa": "me", "isi": data.pesan})
+    riwayat.append({"siapa": "bot", "isi": jawaban})
+    rag.r.set(kunci, json.dumps(riwayat[-6:]), ex=1800)
+
+    return jawaban
+
 @app.post("/chat")
 def chat(data: Chat):
     try:
-        kunci = "session:" + data.session_id
-
-        simpanan = rag.r.get(kunci)
-        riwayat = json.loads(simpanan) if simpanan else []
-
-        jawaban = rag.jawab(data.pesan, riwayat)
-
-        riwayat.append({"siapa": "me", "isi": data.pesan})
-        riwayat.append({"siapa": "bot", "isi": jawaban})
-        rag.r.set(kunci, json.dumps(riwayat[-6:]), ex=1800)
-
-        return {"jawaban": jawaban}
+        return {"jawaban": proses(data)}
     except Exception as error:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail="Gagal membuat jawaban")
+
+@app.websocket("/ws")
+async def chat_ws(ws: WebSocket):
+    await ws.accept()
+    try:
+        while True:
+            teks = await ws.receive_text()
+            try:
+                data = Chat.model_validate_json(teks)
+                jawaban = await run_in_threadpool(proses, data)
+                await ws.send_json({"jawaban": jawaban})
+            except ValidationError:
+                await ws.send_json({"error": "Pesan tidak valid"})
+            except Exception as error:
+                print("Error:", error)
+                await ws.send_json({"error": "Gagal membuat jawaban"})
+    except WebSocketDisconnect:
+        print("Websocket ditutup")
 
 
 @app.get("/")

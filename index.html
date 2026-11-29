@@ -491,23 +491,35 @@ function answer(raw) {
   return "I didn't catch that. Try asking about prices, sizes, how to buy, or contact.";
 }
 let sessionId = localStorage.getItem('cm_session');
-if(!sessionId) {
+if (!sessionId) {
   sessionId = crypto.randomUUID();
   localStorage.setItem('cm_session', sessionId);
 }
-async function ask(t)  {
+
+let ws;
+let antrean = []; // pertanyaan yang belum dibalas
+
+function sambung() {
+  const awalan = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  ws = new WebSocket(awalan + location.host + '/ws');
+  ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    const t = antrean.shift();
+    say(data.jawaban || answer(t), 'bot');
+  };
+  ws.onclose = () => {
+    antrean.forEach((t) => say(answer(t), 'bot')); // cadangan
+    antrean = [];
+  };
+}
+
+function ask(t) {
   say(t, 'me');
-  try {
-    const r = await fetch('/chat', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ pesan: t.slice(0, 500), session_id: sessionId})
-    });
-    if (!r.ok) throw new Error(r.status);
-    say((await r.json()).jawaban, 'bot');
-  } catch (e) {
-    say(answer(t), 'bot');
-  }
+  if (!ws || ws.readyState > 1) sambung(); // belum ada atau sudah putus
+  antrean.push(t);
+  const kirim = () => ws.send(JSON.stringify({ pesan: t.slice(0, 500), session_id: sessionId }));
+  if (ws.readyState === 1) kirim();
+  else ws.addEventListener('open', kirim, { once: true });
 }
 function chatOpen(open) {
   chat.hidden = !open; fab.setAttribute('aria-expanded', open);
