@@ -1,3 +1,6 @@
+import re
+import redis
+
 import os
 from pathlib import Path
 
@@ -43,7 +46,7 @@ def cari(pertanyaan, jumlah=3):
 
 
 # 4. Jawab, dengan ingatan obrolan
-def jawab(pertanyaan, riwayat=None):
+def tanya_gemini(pertanyaan, riwayat=None):
     riwayat = riwayat or []
 
     # pertanyaan pembeli sebelumnya ikut dipakai untuk mencari
@@ -67,6 +70,28 @@ OBROLAN SEBELUMNYA:
 
 PERTANYAAN: {pertanyaan}"""
     return llm.invoke(prompt).text
+
+r = redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
+
+for kunci_lama in r.scan_iter("cache:*"):
+    r.delete(kunci_lama)
+
+
+def jawab(pertanyaan, riwayat=None):
+    if riwayat:
+        return tanya_gemini(gemini, riwayat)
+    
+    kunci = "cache:" + " ".join(re.findall(r"\w+", pertanyaan.lower()))
+
+    simpanan = r.get(kunci)
+    if simpanan:
+        print("Dari Contekan")
+        return simpanan
+    
+    print("Tanya Gemini")
+    balasan = tanya_gemini(pertanyaan)
+    r.set(kunci, balasan, ex=300)
+    return balasan
 
 
 if __name__ == "__main__":
