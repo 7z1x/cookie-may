@@ -79,7 +79,7 @@ for kunci_lama in r.scan_iter("cache:*"):
 
 def jawab(pertanyaan, riwayat=None):
     if riwayat:
-        return tanya_gemini(gemini, riwayat)
+        return tanya_gemini(pertanyaan, riwayat)
     
     kunci = "cache:" + " ".join(re.findall(r"\w+", pertanyaan.lower()))
 

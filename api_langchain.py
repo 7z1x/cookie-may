@@ -1,5 +1,7 @@
+import json
 from pathlib import Path
-from typing import Literal
+
+import traceback
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -11,24 +13,28 @@ import rag_langchain as rag
 folder = Path(__file__).parent
 app = FastAPI()
 
-
-class Pesan(BaseModel):
-    siapa: Literal["me", "bot"]
-    isi: str = Field(max_length=2000)
-
-
 class Chat(BaseModel):
     pesan: str = Field(min_length=1, max_length=500)
-    riwayat: list[Pesan] = Field(default=[], max_length=6)
+    session_id: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
 
 
 @app.post("/chat")
 def chat(data: Chat):
     try:
-        riwayat = [r.model_dump() for r in data.riwayat]
-        return {"jawaban": rag.jawab(data.pesan, riwayat)}
+        kunci = "session:" + data.session_id
+
+        simpanan = rag.r.get(kunci)
+        riwayat = json.loads(simpanan) if simpanan else []
+
+        jawaban = rag.jawab(data.pesan, riwayat)
+
+        riwayat.append({"siapa": "me", "isi": data.pesan})
+        riwayat.append({"siapa": "bot", "isi": jawaban})
+        rag.r.set(kunci, json.dumps(riwayat[-6:]), ex=1800)
+
+        return {"jawaban": jawaban}
     except Exception as error:
-        print("Error:", error)
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail="Gagal membuat jawaban")
 
 
