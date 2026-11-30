@@ -1,45 +1,71 @@
-# Cookie May: Chatbot RAG Toko Baju
+# Cookie May: RAG Chatbot for a Clothing Store
 
-Chatbot di website toko baju (proyek latihan) yang menjawab berdasarkan catatan toko.
+A chatbot on a clothing store website (practice project) that answers from the store notes.
+Its answers can be scored automatically by [agent-eval](https://github.com/7z1x/agent-eval).
 
-## Fitur
-- **RAG**: catatan toko dipotong, diubah jadi embedding (`gemini-embedding-2`), disimpan di PostgreSQL + pgvector (Supabase). Tiga potongan paling cocok dikirim ke Gemini.
-- **Cache Redis**: pertanyaan pertama yang sama dijawab dari cache (5 menit).
-- **Session Redis**: 6 pesan terakhir diingat (kedaluwarsa 30 menit setelah chat terakhir).
-- **WebSocket** `/ws` untuk chat, tersedia juga `POST /chat`.
-- **Webhook** `POST /webhook/penilaian`: menerima hasil penilaian dari repo `agent-eval`, dilindungi kata rahasia.
+## Features
+- **RAG**: store notes are chunked, embedded (`gemini-embedding-2`) and stored in PostgreSQL + pgvector. The top 3 chunks are sent to Gemini.
+- **Redis cache**: identical first questions are answered from cache (5 minutes).
+- **Redis session**: the last 6 messages are remembered (expires 30 minutes after the last message).
+- **WebSocket** `/ws` for chat, plus `POST /chat`.
+- **Webhook** `POST /webhook/evaluations`: receives evaluation results, protected by a shared secret.
+- **Automated tests** and lint on GitHub Actions.
 
-## Teknologi
-Python, FastAPI, LangChain, Gemini, pgvector, Redis, HTML/JavaScript.
+## Flow
 
-## Menjalankan
-Dibuat dengan Python 3.13.
+```
+browser -- WebSocket --> FastAPI --> Redis (session, cache)
+                            |
+                            +--> pgvector (top 3 chunks) --> Gemini
+agent-eval -- webhook --> FastAPI --> Redis (latest report)
+```
+
+## Structure
+| Path | Content |
+|---|---|
+| `app/main.py` | endpoints |
+| `app/chat.py` | chat history |
+| `app/rag.py` | retrieval, prompt, cache |
+| `app/clients.py` | Gemini, pgvector, Redis connections |
+| `app/config.py` | settings |
+| `app/schemas.py` | input models |
+| `scripts/` | indexing, retrieval evaluation |
+| `data/` | store notes |
+| `web/` | store page and chat |
+| `tests/` | automated tests |
+
+## Getting started
+Requires Python 3.13, PostgreSQL with pgvector (for example Supabase), Redis and a Gemini API key.
 
 ```
 py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env
 ```
 
-Buat file `.env`:
+Fill in `.env`, then:
 
 ```
-GEMINI_API_KEY=
-DATABASE_URL=
-REDIS_URL=
-WEBHOOK_SECRET=
+.venv\Scripts\python -m scripts.index_data
+.venv\Scripts\python -m uvicorn app.main:app
 ```
 
+Open http://127.0.0.1:8000. Run `index_data` again whenever `data/knowledge.txt` changes.
+
+## Tests
+No `.env` or external services needed.
+
 ```
-.venv\Scripts\python -m uvicorn api_langchain:app
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m ruff check .
+.venv\Scripts\python -m pytest
 ```
 
-Buka http://127.0.0.1:8000
+## Retrieval evaluation
+`python -m scripts.evaluate_retrieval` runs 10 questions and reports top-1 and top-3 hits.
 
-## Evaluasi pencarian
-10 soal uji: potongan yang benar ada di urutan pertama 8/10, dan masuk tiga besar 10/10.
-
-## Keterbatasan
-- Baru dijalankan di komputer lokal.
-- Data toko sangat kecil.
-- Hasil penilaian hanya disimpan (laporan terakhir, 1 hari), belum ada halaman untuk melihatnya.
-- Belum ada rate limit dan antrean.
+## Limitations
+- Only run locally so far.
+- Very small dataset.
+- Only the latest evaluation report is stored (1 day); there is no page to view it.
+- No rate limiting or queue yet.
