@@ -1,4 +1,7 @@
 .env
 .venv/
-__pycache__/
 .venv313/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+CONTEXT.md
